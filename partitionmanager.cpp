@@ -26,6 +26,7 @@
 #include <sys/vfs.h>
 #include <unistd.h>
 #include <map>
+#include <set>
 #include <vector>
 #include <dirent.h>
 #include <time.h>
@@ -4818,7 +4819,8 @@ void TWPartitionManager::Unlock_Block_Partitions() {
 }
 
 bool TWPartitionManager::Unmap_Super_Devices() {
-	bool destroyed = false;
+	bool all_destroyed = true;
+	std::set<std::string> super_devices;
 #ifndef TW_EXCLUDE_APEX
 	twrpApex apex;
 	apex.Unmount();
@@ -4833,29 +4835,89 @@ bool TWPartitionManager::Unmap_Super_Devices() {
 			if (DataManager::GetIntValue("of_ab_device") == 1)
 				blk_device_partition.append(PartitionManager.Get_Active_Slot_Suffix());
 			(*iter)->UnMount(false);
-			LOGINFO("removing dynamic partition: %s\n", blk_device_partition.c_str());
-			destroyed = DestroyLogicalPartition(blk_device_partition);
-			std::string cow_partition = blk_device_partition + "-cow";
-			std::string cow_partition_path = "/dev/block/mapper/" + cow_partition;
-			struct stat st;
-			if (lstat(cow_partition_path.c_str(), &st) == 0) {
-				LOGINFO("removing cow partition: %s\n", cow_partition.c_str());
-				destroyed = DestroyLogicalPartition(cow_partition);
-			}
+			super_devices.insert(blk_device_partition);
 			iter = Partitions.erase(iter);
 			delete part;
-			if (!destroyed) {
-				return false;
-			}
 		} else {
 			++iter;
 		}
 	}
-	return true;
+
+	// Read super partition metadata directly so logical partitions not listed
+	// in recovery.fstab (e.g. system_dlkm/odm_dlkm) and any non-empty partitions
+	// from the inactive slot or cow group mapped at boot are unmapped too.
+	if (Get_Super_Status()) {
+		std::string super_part = Get_Super_Partition();
+		auto add_metadata_partitions = [&](const android::fs_mgr::LpMetadata* metadata) {
+			if (!metadata)
+				return;
+			for (const auto& partition : metadata->partitions) {
+				std::string name = android::fs_mgr::GetPartitionName(partition);
+				if (!name.empty())
+					super_devices.insert(name);
+			}
+		};
+
+		auto cur_metadata = android::fs_mgr::ReadCurrentMetadata(super_part);
+		add_metadata_partitions(cur_metadata.get());
+		if (DataManager::GetIntValue("of_ab_device") == 1) {
+			uint32_t cur_slot = android::fs_mgr::SlotNumberForSlotSuffix(PartitionManager.Get_Active_Slot_Suffix());
+			uint32_t other_slot = (cur_slot == 0) ? 1 : 0;
+			auto other_metadata = android::fs_mgr::ReadMetadata(super_part, other_slot);
+			add_metadata_partitions(other_metadata.get());
+		}
+	}
+
+	static const char* const kHelperSuffixes[] = {
+		"-user-cow",
+		"-cow",
+		"-cow-img",
+		"-base",
+		"-src",
+	};
+	auto is_helper_device = [](const std::string& name) {
+		for (const char* suffix : kHelperSuffixes) {
+			if (android::base::EndsWith(name, suffix))
+				return true;
+		}
+		return false;
+	};
+	std::set<std::string> attempted;
+	auto unmap_if_mapped = [&](const std::string& name) {
+		if (!attempted.insert(name).second)
+			return;
+		std::string mapper_path = "/dev/block/mapper/" + name;
+		struct stat st;
+		if (lstat(mapper_path.c_str(), &st) != 0)
+			return;
+		LOGINFO("removing dynamic partition: %s\n", name.c_str());
+		if (!DestroyLogicalPartition(name)) {
+			LOGERR("Unable to remove dynamic partition: %s\n", name.c_str());
+			all_destroyed = false;
+		}
+	};
+
+	// Pass 1: unmap top-level logical/snapshot devices before slave/COW devices.
+	for (const auto& name : super_devices) {
+		if (!is_helper_device(name))
+			unmap_if_mapped(name);
+	}
+	// Pass 2: unmap helper/COW/base/source devices in dependency order.
+	for (const char* suffix : kHelperSuffixes) {
+		for (const auto& name : super_devices) {
+			if (is_helper_device(name)) {
+				if (android::base::EndsWith(name, suffix))
+					unmap_if_mapped(name);
+			} else {
+				unmap_if_mapped(name + suffix);
+			}
+		}
+	}
+	return all_destroyed;
 }
 
 bool TWPartitionManager::Check_Pending_Merges() {
-	auto sm = android::snapshot::SnapshotManager::NewForFirstStageMount();
+	auto sm = android::snapshot::SnapshotManager::New();
 	if (!sm) {
 		LOGERR("Unable to call snapshot manager\n");
 		return false;
@@ -4866,15 +4928,45 @@ bool TWPartitionManager::Check_Pending_Merges() {
 		return false;
 	}
 
+	TWPartition* metadata = Find_Partition_By_Path("/metadata");
+	if (metadata != NULL && !metadata->Is_Mounted()) {
+		metadata->Mount(false);
+	}
+
+	// Match Android 13+ AOSP HandleImminentDataWipe() behavior: when no snapshot
+	// merge is pending or in progress, avoid re-mapping all super partitions
+	// just because /metadata/ota/state exists with an idle state.
+	auto state = sm->GetUpdateState(nullptr);
+	switch (state) {
+		case android::snapshot::UpdateState::None:
+		case android::snapshot::UpdateState::Initiated:
+		case android::snapshot::UpdateState::MergeCompleted:
+		case android::snapshot::UpdateState::MergeNeedsReboot:
+		case android::snapshot::UpdateState::Cancelled:
+			LOGINFO("No pending snapshot merge (state=%d)\n", static_cast<int>(state));
+			if (metadata != NULL && metadata->Is_Mounted()) {
+				metadata->UnMount(false);
+			}
+			return true;
+		default:
+			break;
+	}
+
 	auto callback = [&]() -> void {
 		double progress;
 		sm->GetUpdateState(&progress);
 		LOGINFO("waiting for merge to complete: %.2f\n", progress);
 	};
 
-	LOGINFO("checking for merges\n");
+	LOGINFO("checking for merges (state=%d)\n", static_cast<int>(state));
 	if (!sm->HandleImminentDataWipe(callback)) {
-		LOGERR("Unable to check merge status\n");
+		int failure_code = -1;
+		if (metadata != NULL && metadata->Mount(false)) {
+			failure_code = static_cast<int>(sm->ReadMergeFailureCode());
+			metadata->UnMount(false);
+		}
+		LOGERR("Unable to check merge status (state=%d, failure_code=%d)\n",
+				static_cast<int>(state), failure_code);
 		return false;
 	}
 	return true;

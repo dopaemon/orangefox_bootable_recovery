@@ -1261,7 +1261,7 @@ void DataManager::SetDefaultValues()
   mPersist.SetValue(TW_TIME_ZONE_GUIOFFSET, "0");
   mPersist.SetValue(TW_TIME_ZONE_GUIDST, "1");
   #ifdef OF_NO_REFLASH_CURRENT_ORANGEFOX
-	mPersist.SetValue(TW_AUTO_REFLASHTWRP_VAR, "0");
+	mConst.SetValue(TW_AUTO_REFLASHTWRP_VAR, "0");
   #else
 	mPersist.SetValue(TW_AUTO_REFLASHTWRP_VAR, "1");
   #endif

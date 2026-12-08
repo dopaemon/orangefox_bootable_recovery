@@ -2773,11 +2773,16 @@ exit:
 int GUIAction::reflashtwrp(std::string arg __unused)
 {
 	int op_status = 1;
-	twrpRepacker repacker;
 
 	operation_start("Repack Image");
 	if (!simulate)
 	{
+		if (DataManager::GetIntValue("fox_disable_reflash_current") != 0) {
+			LOGINFO("Reflashing current OrangeFox is disabled by OF_NO_REFLASH_CURRENT_ORANGEFOX\n");
+			op_status = 0;
+			goto exit;
+		}
+		twrpRepacker repacker;
 		if (!repacker.Flash_Current_Twrp())
 		goto exit;
 	} else

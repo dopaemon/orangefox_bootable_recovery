@@ -322,6 +322,10 @@ bool twrpRepacker::Repack_Image_And_Flash(const std::string& Target_Image, const
 }
 
 bool twrpRepacker::Flash_Current_Twrp() {
+#ifdef OF_NO_REFLASH_CURRENT_ORANGEFOX
+	LOGINFO("Flash_Current_Twrp: disabled by OF_NO_REFLASH_CURRENT_ORANGEFOX\n");
+	return true;
+#else
 #ifndef OF_RECOVERY_AB_FULL_REFLASH_RAMDISK
 	// A/B with dedicated recovery partition
 	std::string slot = android::base::GetProperty("ro.boot.slot_suffix", "");
@@ -404,4 +408,5 @@ bool twrpRepacker::Flash_Current_Twrp() {
 		return false;
        else
 		return true;
+#endif
 }

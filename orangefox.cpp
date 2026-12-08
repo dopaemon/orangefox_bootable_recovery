@@ -1113,7 +1113,7 @@ void Fox_Post_Zip_Install(const int result)
 	}
 	#endif
 	//---- Virtual A/B compensations ---- //
-#ifdef AB_OTA_UPDATER
+#if defined(AB_OTA_UPDATER) && !defined(OF_NO_REFLASH_CURRENT_ORANGEFOX)
 	if (DataManager::GetIntValue(TW_AUTO_REFLASHTWRP_VAR) && TWFunc::IsRecoveryOverwritten()) {
 		twrpRepacker repacker;
 		repacker.Flash_Current_Twrp();

@@ -3113,10 +3113,18 @@ bool TWPartitionManager::Enable_MTP(void) {
 		char vendor[PROPERTY_VALUE_MAX];
 		char product[PROPERTY_VALUE_MAX];
 		property_set("sys.usb.config", "none");
-		property_get("usb.vendor", vendor, "18D1");
-		property_get("usb.product.mtpadb", product, "4EE2");
+		property_get("usb.vendor", vendor, "0x18D1");
+		property_get("usb.product.mtpadb", product, "0x4EE2");
 		string vendorstr = vendor;
 		string productstr = product;
+		if (vendorstr.empty())
+			vendorstr = "0x18D1";
+		else if (vendorstr.rfind("0x", 0) != 0 && vendorstr.rfind("0X", 0) != 0)
+			vendorstr = "0x" + vendorstr;
+		if (productstr.empty())
+			productstr = "0x4EE2";
+		else if (productstr.rfind("0x", 0) != 0 && productstr.rfind("0X", 0) != 0)
+			productstr = "0x" + productstr;
 		TWFunc::write_to_file("/config/usb_gadget/g1/idVendor", vendorstr);
 		TWFunc::write_to_file("/config/usb_gadget/g1/idProduct", productstr);
 		property_set("sys.usb.config", "mtp,adb");
@@ -3169,10 +3177,18 @@ bool TWPartitionManager::Disable_MTP(void) {
 		char vendor[PROPERTY_VALUE_MAX];
 		char product[PROPERTY_VALUE_MAX];
 		property_set("sys.usb.config", "none");
-		property_get("usb.vendor", vendor, "18D1");
-		property_get("usb.product.adb", product, "D001");
+		property_get("usb.vendor", vendor, "0x18D1");
+		property_get("usb.product.adb", product, "0xD001");
 		string vendorstr = vendor;
 		string productstr = product;
+		if (vendorstr.empty())
+			vendorstr = "0x18D1";
+		else if (vendorstr.rfind("0x", 0) != 0 && vendorstr.rfind("0X", 0) != 0)
+			vendorstr = "0x" + vendorstr;
+		if (productstr.empty())
+			productstr = "0xD001";
+		else if (productstr.rfind("0x", 0) != 0 && productstr.rfind("0X", 0) != 0)
+			productstr = "0x" + productstr;
 		TWFunc::write_to_file("/config/usb_gadget/g1/idVendor", vendorstr);
 		TWFunc::write_to_file("/config/usb_gadget/g1/idProduct", productstr);
 		usleep(2000);
@@ -3182,9 +3198,9 @@ bool TWPartitionManager::Disable_MTP(void) {
 		LOGINFO("Disabling MTP\n");
 		int status;
 		kill(mtppid, SIGKILL);
-		mtppid = 0;
 		// We don't care about the exit value, but this prevents a zombie process
 		waitpid(mtppid, &status, 0);
+		mtppid = 0;
 		close(mtp_write_fd);
 		mtp_write_fd = -1;
 	}

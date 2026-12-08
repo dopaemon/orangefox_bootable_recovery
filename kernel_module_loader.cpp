@@ -164,34 +164,23 @@ std::vector<string> KernelModuleLoader::Skip_Loaded_Kernel_Modules() {
 }
 
 bool KernelModuleLoader::Write_Module_List(std::string module_dir) {
-	DIR* d;
-	struct dirent* de;
 	std::vector<std::string> kernel_modules;
-	d = opendir(module_dir.c_str());
 	auto deduped_modules = Skip_Loaded_Kernel_Modules();
 	if (deduped_modules.size() == 0) {
 		LOGINFO("Requested modules are loaded\n");
 		return false;
 	}
-	if (d != nullptr) {
-		while ((de = readdir(d)) != nullptr) {
-			std::string kernel_module = de->d_name;
-			if (de->d_type == DT_REG) {
-				if (android::base::EndsWith(kernel_module, ".ko")) {
-					for (auto&& requested:kernel_modules_requested) {
-						if (kernel_module == requested) {
-							kernel_modules.push_back(kernel_module);
-							continue;
-						}
-					}
-					continue;
-				}
-			}
-		}
-		std::string module_file = module_dir + "/modules.load.twrp";
-		TWFunc::write_to_file(module_file, kernel_modules);
-		closedir(d);
+	// Keep the requested (modules.load) order instead of readdir() order: bus/DMA providers such as
+	// msm_gpi must be loaded before spi-msm-geni / i2c-msm-geni and the touch drivers, otherwise the
+	// GENI SE cannot get its GPI DMA channels and touch probe fails (no /dev/input touchscreen).
+	for (auto&& requested : deduped_modules) {
+		std::string path = module_dir + "/" + requested;
+		if (TWFunc::Path_Exists(path) &&
+				std::find(kernel_modules.begin(), kernel_modules.end(), requested) == kernel_modules.end())
+			kernel_modules.push_back(requested);
 	}
+	std::string module_file = module_dir + "/modules.load.twrp";
+	TWFunc::write_to_file(module_file, kernel_modules);
 	return true;
 }
 

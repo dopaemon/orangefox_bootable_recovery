@@ -38,6 +38,7 @@
 #include <private/android_filesystem_config.h>
 #include <android-base/properties.h>
 
+#include <chrono>
 #include <string>
 #include <sstream>
 #include "../partitions.hpp"
@@ -2970,12 +2971,16 @@ int GUIAction::batch(std::string arg __unused)
 
 int GUIAction::enableadb(std::string arg __unused) {
 	android::base::SetProperty("sys.usb.config", "none");
+	android::base::WaitForProperty("sys.usb.state", "none", std::chrono::seconds(2));
 	android::base::SetProperty("sys.usb.config", "adb");
+	TWFunc::Toggle_MTP(true);
 	return 0;
 }
 
 int GUIAction::enablefastboot(std::string arg __unused) {
+	TWFunc::Toggle_MTP(false);
 	android::base::SetProperty("sys.usb.config", "none");
+	android::base::WaitForProperty("sys.usb.state", "none", std::chrono::seconds(2));
 	android::base::SetProperty("sys.usb.config", "fastboot");
 	return 0;
 }

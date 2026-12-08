@@ -19,6 +19,8 @@
 	along with TWRP.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <chrono>
+
 #include "startupArgs.hpp"
 
 void startupArgs::parse(int *argc, char ***argv) {
@@ -48,9 +50,7 @@ bool startupArgs::processRecoveryArgs(std::vector<std::string> args, int index) 
 		if (args[index] == FASTBOOT) {
 			fastboot_mode = true;
 			android::base::SetProperty("sys.usb.config", "none");
-			android::base::SetProperty("sys.usb.configfs", "0");
-			sleep(1);
-			android::base::SetProperty("sys.usb.configfs", "1");
+			android::base::WaitForProperty("sys.usb.state", "none", std::chrono::seconds(2));
 			android::base::SetProperty("sys.usb.config", "fastboot");
 			DataManager::SetValue("tw_enable_adb", 0);
 			DataManager::SetValue("tw_enable_fastboot", 1);

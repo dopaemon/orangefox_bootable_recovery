@@ -35,6 +35,7 @@
 #include <grp.h>
 #include <pwd.h>
 #include <zlib.h>
+#include <chrono>
 #include <iostream>
 #include <iomanip>
 #include <sys/wait.h>
@@ -3093,6 +3094,15 @@ TWPartition *TWPartitionManager::Get_Default_Storage_Partition()
 	return res;
 }
 
+static std::string Normalize_USB_Hex_ID(const char* raw_val, const char* fallback) {
+	std::string s = raw_val ? android::base::Trim(std::string(raw_val)) : "";
+	if (s.empty())
+		return fallback;
+	if (s.rfind("0x", 0) == 0 || s.rfind("0X", 0) == 0)
+		return (s.size() > 2) ? s : fallback;
+	return "0x" + s;
+}
+
 bool TWPartitionManager::Enable_MTP(void) {
 #ifdef TW_HAS_MTP
 	if (mtppid) {
@@ -3113,18 +3123,11 @@ bool TWPartitionManager::Enable_MTP(void) {
 		char vendor[PROPERTY_VALUE_MAX];
 		char product[PROPERTY_VALUE_MAX];
 		property_set("sys.usb.config", "none");
+		android::base::WaitForProperty("sys.usb.state", "none", std::chrono::seconds(2));
 		property_get("usb.vendor", vendor, "0x18D1");
 		property_get("usb.product.mtpadb", product, "0x4EE2");
-		string vendorstr = vendor;
-		string productstr = product;
-		if (vendorstr.empty())
-			vendorstr = "0x18D1";
-		else if (vendorstr.rfind("0x", 0) != 0 && vendorstr.rfind("0X", 0) != 0)
-			vendorstr = "0x" + vendorstr;
-		if (productstr.empty())
-			productstr = "0x4EE2";
-		else if (productstr.rfind("0x", 0) != 0 && productstr.rfind("0X", 0) != 0)
-			productstr = "0x" + productstr;
+		string vendorstr = Normalize_USB_Hex_ID(vendor, "0x18D1");
+		string productstr = Normalize_USB_Hex_ID(product, "0x4EE2");
 		TWFunc::write_to_file("/config/usb_gadget/g1/idVendor", vendorstr);
 		TWFunc::write_to_file("/config/usb_gadget/g1/idProduct", productstr);
 		property_set("sys.usb.config", "mtp,adb");
@@ -3171,28 +3174,6 @@ void TWPartitionManager::Add_All_MTP_Storage(void) {
 
 bool TWPartitionManager::Disable_MTP(void) {
 	char old_value[PROPERTY_VALUE_MAX];
-	property_set("sys.usb.ffs.mtp.ready", "0");
-	property_get("sys.usb.config", old_value, "");
-	if (strcmp(old_value, "adb") != 0) {
-		char vendor[PROPERTY_VALUE_MAX];
-		char product[PROPERTY_VALUE_MAX];
-		property_set("sys.usb.config", "none");
-		property_get("usb.vendor", vendor, "0x18D1");
-		property_get("usb.product.adb", product, "0xD001");
-		string vendorstr = vendor;
-		string productstr = product;
-		if (vendorstr.empty())
-			vendorstr = "0x18D1";
-		else if (vendorstr.rfind("0x", 0) != 0 && vendorstr.rfind("0X", 0) != 0)
-			vendorstr = "0x" + vendorstr;
-		if (productstr.empty())
-			productstr = "0xD001";
-		else if (productstr.rfind("0x", 0) != 0 && productstr.rfind("0X", 0) != 0)
-			productstr = "0x" + productstr;
-		TWFunc::write_to_file("/config/usb_gadget/g1/idVendor", vendorstr);
-		TWFunc::write_to_file("/config/usb_gadget/g1/idProduct", productstr);
-		usleep(2000);
-	}
 #ifdef TW_HAS_MTP
 	if (mtppid) {
 		LOGINFO("Disabling MTP\n");
@@ -3205,6 +3186,21 @@ bool TWPartitionManager::Disable_MTP(void) {
 		mtp_write_fd = -1;
 	}
 #endif
+	property_set("sys.usb.ffs.mtp.ready", "0");
+	property_get("sys.usb.config", old_value, "");
+	if (strcmp(old_value, "adb") != 0) {
+		char vendor[PROPERTY_VALUE_MAX];
+		char product[PROPERTY_VALUE_MAX];
+		property_set("sys.usb.config", "none");
+		android::base::WaitForProperty("sys.usb.state", "none", std::chrono::seconds(2));
+		property_get("usb.vendor", vendor, "0x18D1");
+		property_get("usb.product.adb", product, "0xD001");
+		string vendorstr = Normalize_USB_Hex_ID(vendor, "0x18D1");
+		string productstr = Normalize_USB_Hex_ID(product, "0xD001");
+		TWFunc::write_to_file("/config/usb_gadget/g1/idVendor", vendorstr);
+		TWFunc::write_to_file("/config/usb_gadget/g1/idProduct", productstr);
+		usleep(2000);
+	}
 	property_set("sys.usb.config", "adb");
 #ifdef TW_HAS_MTP
 	DataManager::SetValue("tw_mtp_enabled", 0);

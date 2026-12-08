@@ -415,6 +415,7 @@ int OpenRecoveryScript::run_script_file(void) {
 				// pid_t sideload_child_pid;
 
 				gui_msg("start_sideload=Starting ADB sideload feature...");
+				bool mtp_was_enabled = TWFunc::Toggle_MTP(false);
 
 				// ret_val = apply_from_adb("/", &sideload_child_pid);
 				Device::BuiltinAction reboot_action = Device::REBOOT_BOOTLOADER;
@@ -446,6 +447,7 @@ int OpenRecoveryScript::run_script_file(void) {
 				}
 
 				property_set("ctl.start", "adbd");
+				TWFunc::Toggle_MTP(mtp_was_enabled);
 				gui_msg("done=Done.");
 			} else if (strcmp(command, "fixperms") == 0 || strcmp(command, "fixpermissions") == 0 || strcmp(command, "fixcontexts") == 0) {
 				ret_val = PartitionManager.Fix_Contexts();
